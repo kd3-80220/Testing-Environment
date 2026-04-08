@@ -1,0 +1,89 @@
+pipeline {
+    agent any
+ 
+    tools {
+        nodejs 'Node18'
+    }
+ 
+    parameters {
+        booleanParam(
+            name: 'RUN_AUTH',
+            defaultValue: false,
+            description: 'Run NetSuite authentication (only first time or when auth is broken)'
+        )
+    }
+ 
+    environment {
+        NS_ACCOUNT_ID         = credentials('NS_ACCOUNT_ID')
+        SUITECLOUD_CI         = '1'
+        SUITECLOUD_CI_PASSKEY = credentials('SUITECLOUD_CI_PASSKEY')
+        SUITECLOUD_CLI        = 'node C:\\ProgramData\\suitecloud-cli\\src\\suitecloud.js'
+        USERPROFILE           = 'C:\\ProgramData'
+        HOME                  = 'C:\\ProgramData'
+        PATH                  = "C:\\Program Files\\Java\\jdk-17\\bin;${env.PATH}"
+ 
+        // Required only if RUN_AUTH = true
+        KEY_FILE   = 'C:\\Users\\mahesh.patil\\jenkins_key.pem'
+        CERT_ID    = 'n1HhjfSJzfTU8bghtK8JfuVuL4mhpYtjCNi57RWrGmY'
+        ACCOUNT_ID = 'TSTDRV1371527'
+    }
+ 
+    stages {
+ 
+        stage('Checkout') {
+            steps {
+                checkout scm
+                echo "Code checked out successfully"
+            }
+        }
+ 
+        stage('Verify Tools') {
+            steps {
+                bat 'node --version'
+                bat 'npm --version'
+                bat 'java -version'
+                bat '%SUITECLOUD_CLI% --version'
+            }
+        }
+ 
+        stage('Authenticate to NetSuite (Conditional)') {
+            when {
+                expression { params.RUN_AUTH == true }
+            }
+            steps {
+                dir('Demo CI-CD') {
+                    bat """
+                        echo Running NetSuite Authentication...
+                        %SUITECLOUD_CLI% account:setup:ci ^
+                            --account "%ACCOUNT_ID%" ^
+                            --authid jenkins_deploy ^
+                            --certificateid "%CERT_ID%" ^
+                            --privatekeypath "%KEY_FILE%" ^
+                            --overwrite
+                    """
+                }
+            }
+        }
+ 
+        stage('Deploy to NetSuite') {
+            steps {
+                dir('Demo CI-CD') {
+                    bat """
+                        echo Deploying to NetSuite...
+                        %SUITECLOUD_CLI% project:deploy
+                    """
+                }
+            }
+        }
+    }
+ 
+    post {
+        success {
+            echo 'SUCCESS: Deployment completed!'
+        }
+        failure {
+            echo 'FAILED: Check logs'
+        }
+    }
+}
+ 
